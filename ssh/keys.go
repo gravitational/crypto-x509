@@ -89,6 +89,8 @@ func parsePubKey(in []byte, algo string) (pubKey PublicKey, rest []byte, err err
 			return nil, nil, err
 		}
 		return cert, nil, nil
+	case KeyAlgoX509RSA, KeyAlgoX509RSA2048SHA256, KeyAlgoX509ECDSA256, KeyAlgoX509ECDSA384, KeyAlgoX509ECDSA521:
+		return parseX509Key(in, algo)
 	}
 	if keyFormat := keyFormatForAlgorithm(algo); keyFormat != "" {
 		return nil, nil, fmt.Errorf("ssh: signature algorithm %q isn't a key format; key is malformed and should be re-encoded with type %q",
