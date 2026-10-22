@@ -173,6 +173,11 @@ var (
 		KeyAlgoECDSA384,
 		KeyAlgoECDSA521,
 		KeyAlgoED25519,
+		// RFC 6187 X.509v3 key algorithms. Not in defaultHostKeyAlgos
+		KeyAlgoX509RSA2048SHA256,
+		KeyAlgoX509ECDSA256,
+		KeyAlgoX509ECDSA384,
+		KeyAlgoX509ECDSA521,
 	}
 	// defaultHostKeyAlgos specifies the default preference for host-key
 	// algorithms in preference order.
@@ -197,10 +202,13 @@ var (
 	insecureHostKeyAlgos = []string{
 		KeyAlgoRSA,
 		CertAlgoRSAv01,
+		// RFC 6187 x509v3-ssh-rsa signs with SHA-1, like ssh-rsa.
+		KeyAlgoX509RSA,
 	}
 	// supportedPubKeyAuthAlgos specifies the supported client public key
 	// authentication algorithms. Note that this doesn't include certificate
 	// types since those use the underlying algorithm. Order is irrelevant.
+	// X.509 algorithms  must be explicitly included.
 	supportedPubKeyAuthAlgos = []string{
 		KeyAlgoED25519,
 		KeyAlgoSKED25519,
@@ -210,6 +218,11 @@ var (
 		KeyAlgoECDSA521,
 		KeyAlgoRSASHA256,
 		KeyAlgoRSASHA512,
+		// RFC 6187 X.509v3 key algorithms. Not in defaultPubKeyAuthAlgos
+		KeyAlgoX509RSA2048SHA256,
+		KeyAlgoX509ECDSA256,
+		KeyAlgoX509ECDSA384,
+		KeyAlgoX509ECDSA521,
 	}
 
 	// defaultPubKeyAuthAlgos specifies the preferred client public key
@@ -230,6 +243,8 @@ var (
 	// algorithms implemented by this package and which have security issues.
 	insecurePubKeyAuthAlgos = []string{
 		KeyAlgoRSA,
+		// RFC 6187 x509v3-ssh-rsa signs with SHA-1, like ssh-rsa.
+		KeyAlgoX509RSA,
 	}
 )
 
@@ -262,6 +277,10 @@ func init() {
 			_, err := hashFunc(underlyingAlgo(algo))
 			return err != nil
 		})
+		x509HostKeyAlgos = slices.DeleteFunc(x509HostKeyAlgos, func(algo string) bool {
+			_, err := hashFunc(underlyingAlgo(algo))
+			return err != nil
+		})
 		defaultPubKeyAuthAlgos = slices.DeleteFunc(defaultPubKeyAuthAlgos, func(algo string) bool {
 			_, err := hashFunc(underlyingAlgo(algo))
 			return err != nil
@@ -271,7 +290,7 @@ func init() {
 
 func hashFunc(format string) (crypto.Hash, error) {
 	switch format {
-	case KeyAlgoRSASHA256, KeyAlgoECDSA256, KeyAlgoSKED25519, KeyAlgoSKECDSA256:
+	case KeyAlgoRSASHA256, KeyAlgoRSA2048SHA256, KeyAlgoECDSA256, KeyAlgoSKED25519, KeyAlgoSKECDSA256:
 		return crypto.SHA256, nil
 	case KeyAlgoECDSA384:
 		return crypto.SHA384, nil
@@ -319,6 +338,12 @@ func InsecureAlgorithms() Algorithms {
 	}
 }
 
+// DefaultHostKeyAlgorithms returns the default client host key algorithms
+// in preference order.
+func DefaultHostKeyAlgorithms() []string {
+	return slices.Clone(defaultHostKeyAlgos)
+}
+
 var supportedCompressions = []string{compressionNone}
 
 // algorithmsForKeyFormat returns the supported signature algorithms for a given
@@ -361,7 +386,12 @@ func keyFormatForAlgorithm(sigAlgo string) string {
 		KeyAlgoMLDSA87,
 		CertAlgoMLDSA44v01Go,
 		CertAlgoMLDSA65v01Go,
-		CertAlgoMLDSA87v01Go:
+		CertAlgoMLDSA87v01Go,
+		KeyAlgoX509RSA,
+		KeyAlgoX509RSA2048SHA256,
+		KeyAlgoX509ECDSA256,
+		KeyAlgoX509ECDSA384,
+		KeyAlgoX509ECDSA521:
 		return sigAlgo
 	default:
 		return ""
