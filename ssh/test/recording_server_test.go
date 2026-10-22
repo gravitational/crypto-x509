@@ -211,10 +211,12 @@ func (test *serverTest) run(t *testing.T, write bool) {
 	}
 }
 
-func removeMLDSA(algos []string) []string {
+func removeNonOpenSSHAlgorithms(algos []string) []string {
 	return slices.DeleteFunc(algos, func(algo string) bool {
 		switch algo {
-		case ssh.KeyAlgoMLDSA44, ssh.KeyAlgoMLDSA65, ssh.KeyAlgoMLDSA87:
+		case ssh.KeyAlgoMLDSA44, ssh.KeyAlgoMLDSA65, ssh.KeyAlgoMLDSA87,
+			ssh.KeyAlgoX509RSA, ssh.KeyAlgoX509RSA2048SHA256,
+			ssh.KeyAlgoX509ECDSA256, ssh.KeyAlgoX509ECDSA384, ssh.KeyAlgoX509ECDSA521:
 			return true
 		}
 		return false
@@ -233,9 +235,9 @@ func recordingsServerConfig() *ssh.ServerConfig {
 	if config.KeyExchanges[0] == ssh.KeyExchangeMLKEM768X25519 {
 		config.KeyExchanges = config.KeyExchanges[1:]
 	}
-	// OpenSSH doesn't implement the ML-DSA algorithms, so don't advertise them
-	// in the ext-info message, which is part of the recorded flows.
-	config.PublicKeyAuthAlgorithms = removeMLDSA(append(
+	// OpenSSH doesn't implement the ML-DSA or RFC 6187 X.509 algorithms, so don't
+	// advertise them in the ext-info message, which is part of the recorded flows.
+	config.PublicKeyAuthAlgorithms = removeNonOpenSSHAlgorithms(append(
 		ssh.SupportedAlgorithms().PublicKeyAuths,
 		ssh.InsecureAlgorithms().PublicKeyAuths...))
 	config.AddHostKey(testSigners["rsa"])
