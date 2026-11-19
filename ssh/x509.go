@@ -125,8 +125,6 @@ type X509Key struct {
 	OCSPResponses [][]byte
 	// the X.509 key algorithm name, e.g. "x509v3-ssh-rsa"
 	algo string
-	// the public key of Chain[0]
-	key PublicKey
 }
 
 var (
@@ -169,7 +167,6 @@ func NewX509Key(algo string, chain []*x509.Certificate, ocspResponses [][]byte) 
 		Chain:         chain,
 		OCSPResponses: ocspResponses,
 		algo:          algo,
-		key:           key,
 	}, nil
 }
 
@@ -281,7 +278,10 @@ func (k *X509Key) Verify(data []byte, sig *Signature) error {
 	if k.algo == KeyAlgoX509RSA2048SHA256 {
 		// rsa2048-sha256 uses the same computation as rsa-sha2-256.
 		// Verify it here to keep this X.509-only format out of the plain RSA verifier.
-		pub := (*rsa.PublicKey)(k.key.(*rsaPublicKey))
+		pub, ok := k.Leaf().PublicKey.(*rsa.PublicKey)
+		if !ok {
+			return fmt.Errorf("ssh: x509v3 key %q has a %T certificate key, want *rsa.PublicKey this is a bug", k.algo, k.Leaf().PublicKey)
+		}
 		// RFC 6187, Section 3.3 allows omitted leading zeros in the signature.
 		// Add them because rsa.VerifyPKCS1v15 requires the modulus-sized encoding.
 		blob := sig.Blob
@@ -293,12 +293,16 @@ func (k *X509Key) Verify(data []byte, sig *Signature) error {
 		digest := sha256.Sum256(data)
 		return rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], blob)
 	}
-	return k.key.Verify(data, sig)
+	key, err := NewPublicKey(k.Leaf().PublicKey)
+	if err != nil {
+		return err
+	}
+	return key.Verify(data, sig)
 }
 
 // CryptoPublicKey returns the key owner's public key as a crypto.PublicKey.
 func (k *X509Key) CryptoPublicKey() crypto.PublicKey {
-	return k.key.(CryptoPublicKey).CryptoPublicKey()
+	return k.Leaf().PublicKey
 }
 
 // x509KeySigner presents an X509Key and delegates signing to the
@@ -317,7 +321,11 @@ type x509KeySigner struct {
 // support KeyAlgoRSASHA256, since rsa2048-sha256 signatures are rsa-sha2-256
 // signatures under another name.
 func NewX509KeySigner(key *X509Key, signer Signer) (Signer, error) {
-	if !bytes.Equal(signer.PublicKey().Marshal(), key.key.Marshal()) {
+	leafKey, err := NewPublicKey(key.Leaf().PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(signer.PublicKey().Marshal(), leafKey.Marshal()) {
 		return nil, errors.New("ssh: signer does not match the x509v3 certificate key")
 	}
 	// Fail early when the signature algorithm is not usable, e.g.
