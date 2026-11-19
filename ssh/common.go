@@ -344,12 +344,6 @@ func InsecureAlgorithms() Algorithms {
 	}
 }
 
-// DefaultHostKeyAlgorithms returns the default client host key algorithms
-// in preference order.
-func DefaultHostKeyAlgorithms() []string {
-	return slices.Clone(defaultHostKeyAlgos)
-}
-
 var supportedCompressions = []string{compressionNone}
 
 // algorithmsForKeyFormat returns the supported signature algorithms for a given
