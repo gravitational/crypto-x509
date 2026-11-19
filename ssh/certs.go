@@ -243,10 +243,12 @@ func parseCert(in []byte, privAlgo string) (*Certificate, error) {
 	// parsing it. Certificates signed by certificates are not supported (see
 	// PROTOCOL.certkeys), and rejecting after ParsePublicKey returns would allow
 	// a chain of nested certificates to recurse once per level, exhausting the
-	// goroutine stack.
+	// goroutine stack. X.509v3 keys are rejected here for the same reason
 	if sigAlgo, _, ok := parseString(g.SignatureKey); !ok {
 		return nil, errShortRead
 	} else if _, ok := certKeyAlgoNames[string(sigAlgo)]; ok {
+		return nil, fmt.Errorf("ssh: the signature key type %q is invalid for certificates", sigAlgo)
+	} else if _, ok := x509KeyAlgoNames[string(sigAlgo)]; ok {
 		return nil, fmt.Errorf("ssh: the signature key type %q is invalid for certificates", sigAlgo)
 	}
 	k, err := ParsePublicKey(g.SignatureKey)
@@ -541,9 +543,12 @@ var certKeyAlgoNames = map[string]string{
 
 // underlyingAlgo returns the signature algorithm associated with algo (which is
 // an advertised or negotiated public key or host key algorithm). These are
-// usually the same, except for certificate algorithms.
+// usually the same, except for certificate algorithms and X.509v3 algorithms
 func underlyingAlgo(algo string) string {
 	if a, ok := certKeyAlgoNames[algo]; ok {
+		return a
+	}
+	if a, ok := x509KeyAlgoNames[algo]; ok {
 		return a
 	}
 	return algo
