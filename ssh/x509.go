@@ -418,7 +418,7 @@ type X509Role int
 
 const (
 	// X509RoleServer checks a host certificate.
-	X509RoleServer X509Role = iota
+	X509RoleServer X509Role = iota + 1
 	// X509RoleClient checks a user certificate.
 	X509RoleClient
 )
@@ -436,6 +436,11 @@ const (
 //     for the role (id-kp-secureShellServer or id-kp-secureShellClient). The
 //     TLS identifiers (serverAuth, clientAuth) are not accepted.
 func (c *X509Checker) VerifyChain(key *X509Key, dnsName string, role X509Role) ([][]*x509.Certificate, error) {
+	switch role {
+	case X509RoleServer, X509RoleClient:
+	default:
+		return nil, fmt.Errorf("ssh: invalid x509v3 role %v", role)
+	}
 	if c.Roots == nil {
 		return nil, errors.New("ssh: cannot verify x509v3 key, Roots not set")
 	}
@@ -491,10 +496,14 @@ func (c *X509Checker) VerifyChain(key *X509Key, dnsName string, role X509Role) (
 }
 
 func (r X509Role) String() string {
-	if r == X509RoleClient {
+	switch r {
+	case X509RoleServer:
+		return "server"
+	case X509RoleClient:
 		return "client"
+	default:
+		return fmt.Sprintf("X509Role(%d)", int(r))
 	}
-	return "server"
 }
 
 var (
@@ -521,6 +530,15 @@ func x509CheckLeafKeyUsage(leaf *x509.Certificate) error {
 // x509ExtKeyUsageAllows checks for the SSH role's EKU or anyExtendedKeyUsage
 // when the extension is present (RFC 6187, Section 2.2.2).
 func x509ExtKeyUsageAllows(cert *x509.Certificate, role X509Role) bool {
+	var sshUsage asn1.ObjectIdentifier
+	switch role {
+	case X509RoleServer:
+		sshUsage = OIDExtKeyUsageSecureShellServer
+	case X509RoleClient:
+		sshUsage = OIDExtKeyUsageSecureShellClient
+	default:
+		return false
+	}
 	if len(cert.ExtKeyUsage) == 0 && len(cert.UnknownExtKeyUsage) == 0 {
 		// Empty lists can mean an absent or empty extension.
 		// An absent extension is unrestricted; an empty one permits nothing.
@@ -528,10 +546,6 @@ func x509ExtKeyUsageAllows(cert *x509.Certificate, role X509Role) bool {
 	}
 	if slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageAny) {
 		return true
-	}
-	sshUsage := OIDExtKeyUsageSecureShellServer
-	if role == X509RoleClient {
-		sshUsage = OIDExtKeyUsageSecureShellClient
 	}
 	return slices.ContainsFunc(cert.UnknownExtKeyUsage, sshUsage.Equal)
 }
