@@ -447,6 +447,11 @@ func (c *X509Checker) VerifyChain(key *X509Key, dnsName string, role X509Role) (
 	if c.Roots == nil {
 		return nil, errors.New("ssh: cannot verify x509v3 key, Roots not set")
 	}
+	// The leaf's KeyUsage does not depend on the chain, so check it
+	// before building chains.
+	if err := x509CheckLeafKeyUsage(key.Leaf()); err != nil {
+		return nil, err
+	}
 	intermediates := x509.NewCertPool()
 	if c.Intermediates != nil {
 		intermediates = c.Intermediates.Clone()
@@ -467,9 +472,6 @@ func (c *X509Checker) VerifyChain(key *X509Key, dnsName string, role X509Role) (
 	chains, err := key.Leaf().Verify(opts)
 	if err != nil {
 		return nil, fmt.Errorf("ssh: x509v3 certificate verification failed: %w", err)
-	}
-	if err := x509CheckLeafKeyUsage(key.Leaf()); err != nil {
-		return nil, err
 	}
 	// Apply SSH EKU restrictions to every certificate in each chain,
 	// replacing the EKU checks disabled by ExtKeyUsageAny.
