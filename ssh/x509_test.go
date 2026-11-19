@@ -1093,3 +1093,23 @@ func TestX509InvalidRole(t *testing.T) {
 		}
 	}
 }
+
+func TestX509EmptyCommonName(t *testing.T) {
+	pki := getTestX509(t)
+	leaf := x509IssueTmpl(t, pki.caCert, pki.caKey, &x509.Certificate{}, pki.leafKeys[KeyAlgoX509ECDSA256].Public())
+	key, err := NewX509Key(KeyAlgoX509ECDSA256, []*x509.Certificate{leaf}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&X509Checker{Roots: pki.roots}).Authenticate(&sshConn{user: ""}, key); err == nil {
+		t.Error("default mapping accepted a certificate without a common name for the empty user")
+	}
+	// An explicit UserMapping may still allow the empty user name.
+	custom := &X509Checker{
+		Roots:       pki.roots,
+		UserMapping: func(ConnMetadata, *x509.Certificate) (*Permissions, error) { return nil, nil },
+	}
+	if _, err := custom.Authenticate(&sshConn{user: ""}, key); err != nil {
+		t.Errorf("UserMapping could not allow the empty user name: %v", err)
+	}
+}
