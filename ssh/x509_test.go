@@ -1097,3 +1097,14 @@ func TestX509EmptyCommonName(t *testing.T) {
 		t.Errorf("UserMapping could not allow the empty user name: %v", err)
 	}
 }
+
+func TestX509VerifyNonRSALeaf(t *testing.T) {
+	pki := getTestX509(t)
+	// A copy whose chain was replaced after NewX509Key; pki.keys is shared.
+	bad := *pki.keys[KeyAlgoX509RSA2048SHA256]
+	bad.Chain = []*x509.Certificate{pki.leafs[KeyAlgoX509ECDSA256]}
+	err := bad.Verify([]byte("data"), &Signature{Format: KeyAlgoRSA2048SHA256, Blob: []byte{1}})
+	if err == nil || !strings.Contains(err.Error(), "this is a bug") {
+		t.Errorf("Verify: got %v, want an error instead of a panic", err)
+	}
+}
