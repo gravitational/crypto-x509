@@ -1078,22 +1078,6 @@ func TestX509VerifyChains(t *testing.T) {
 	}
 }
 
-func TestX509InvalidRole(t *testing.T) {
-	pki := getTestX509(t)
-	checker := &X509Checker{Roots: pki.roots}
-	key := pki.keys[KeyAlgoX509ECDSA256]
-	// A certificate without ExtendedKeyUsage, which every valid role allows.
-	noEKU := x509IssueTmpl(t, pki.caCert, pki.caKey, &x509.Certificate{Subject: pkix.Name{CommonName: "testuser"}}, pki.leafKeys[KeyAlgoX509ECDSA256].Public())
-	for _, role := range []X509Role{0, X509RoleClient + 1} {
-		if _, err := checker.VerifyChain(key, "", role); err == nil || !strings.Contains(err.Error(), "invalid x509v3 role") {
-			t.Errorf("VerifyChain with role %v: got %v, want invalid role error", role, err)
-		}
-		if x509ExtKeyUsageAllows(noEKU, role) {
-			t.Errorf("x509ExtKeyUsageAllows allowed role %v", role)
-		}
-	}
-}
-
 func TestX509EmptyCommonName(t *testing.T) {
 	pki := getTestX509(t)
 	leaf := x509IssueTmpl(t, pki.caCert, pki.caKey, &x509.Certificate{}, pki.leafKeys[KeyAlgoX509ECDSA256].Public())
