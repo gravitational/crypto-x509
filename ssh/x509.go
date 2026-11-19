@@ -398,9 +398,10 @@ type X509Checker struct {
 	Clock func() time.Time
 
 	// UserMapping decides whether the holder of a verified user certificate
-	// may log in as conn.User(), and with which Permissions. If nil, the
-	// certificate's subject common name must be non-empty and equal the user name.
-	UserMapping func(conn ConnMetadata, leaf *x509.Certificate) (*Permissions, error)
+	// may log in as conn.User(), and with which Permissions. It also receives
+	// the verified chains, so it can check which root vouches for leaf. If nil,
+	// the certificate's subject common name must be non-empty and equal the user name.
+	UserMapping func(conn ConnMetadata, leaf *x509.Certificate, chains [][]*x509.Certificate) (*Permissions, error)
 
 	// HostKeyFallback is called when CheckHostKey encounters a public key
 	// that is not an X509Key. If nil, such keys are rejected.
@@ -580,12 +581,13 @@ func (c *X509Checker) Authenticate(conn ConnMetadata, pubKey PublicKey) (*Permis
 		}
 		return nil, errors.New("ssh: non-x509v3 user key not accepted")
 	}
-	if _, err := c.VerifyChain(xk, "", X509RoleClient); err != nil {
+	chains, err := c.VerifyChain(xk, "", X509RoleClient)
+	if err != nil {
 		return nil, err
 	}
 	leaf := xk.Leaf()
 	if c.UserMapping != nil {
-		return c.UserMapping(conn, leaf)
+		return c.UserMapping(conn, leaf, chains)
 	}
 	if cn := leaf.Subject.CommonName; cn == "" || cn != conn.User() {
 		return nil, fmt.Errorf("ssh: x509v3 certificate for %q not valid for user %q", cn, conn.User())
