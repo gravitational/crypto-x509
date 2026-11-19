@@ -590,7 +590,7 @@ func TestX509Checker(t *testing.T) {
 	if _, err := good.Authenticate(&sshConn{user: "root"}, key); err == nil {
 		t.Error("Authenticate accepted a user not matching the common name")
 	}
-	mapped := &X509Checker{Roots: pki.roots, UserMapping: func(conn ConnMetadata, leaf *x509.Certificate) (*Permissions, error) {
+	mapped := &X509Checker{Roots: pki.roots, UserMapping: func(conn ConnMetadata, leaf *x509.Certificate, _ [][]*x509.Certificate) (*Permissions, error) {
 		if conn.User() == "root" && leaf.Subject.CommonName == "testuser" {
 			return &Permissions{Extensions: map[string]string{"mapped": "yes"}}, nil
 		}
@@ -1091,7 +1091,7 @@ func TestX509EmptyCommonName(t *testing.T) {
 	// An explicit UserMapping may still allow the empty user name.
 	custom := &X509Checker{
 		Roots:       pki.roots,
-		UserMapping: func(ConnMetadata, *x509.Certificate) (*Permissions, error) { return nil, nil },
+		UserMapping: func(ConnMetadata, *x509.Certificate, [][]*x509.Certificate) (*Permissions, error) { return nil, nil },
 	}
 	if _, err := custom.Authenticate(&sshConn{user: ""}, key); err != nil {
 		t.Errorf("UserMapping could not allow the empty user name: %v", err)
@@ -1106,5 +1106,61 @@ func TestX509VerifyNonRSALeaf(t *testing.T) {
 	err := bad.Verify([]byte("data"), &Signature{Format: KeyAlgoRSA2048SHA256, Blob: []byte{1}})
 	if err == nil || !strings.Contains(err.Error(), "this is a bug") {
 		t.Errorf("Verify: got %v, want an error instead of a panic", err)
+	}
+}
+
+// TestX509UserMappingChains checks that UserMapping receives the verified
+// chains, so it can restrict which root may assert a user identity.
+func TestX509UserMappingChains(t *testing.T) {
+	pki := getTestX509(t)
+	secondaryKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondaryCA := x509SelfSign(t, "Secondary CA", secondaryKey)
+	roots := x509.NewCertPool()
+	roots.AddCert(pki.caCert)
+	roots.AddCert(secondaryCA)
+
+	leafKey := pki.leafKeys[KeyAlgoX509ECDSA256]
+	newKey := func(ca *x509.Certificate, caKey crypto.Signer) *X509Key {
+		leaf := x509Issue(t, ca, caKey, "testuser", leafKey.Public())
+		key, err := NewX509Key(KeyAlgoX509ECDSA256, []*x509.Certificate{leaf}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	fromPrimary := newKey(pki.caCert, pki.caKey)
+	fromSecondary := newKey(secondaryCA, secondaryKey)
+	conn := &sshConn{user: "testuser"}
+
+	// By default any root in Roots may assert the user.
+	open := &X509Checker{Roots: roots}
+	for name, key := range map[string]*X509Key{"primary": fromPrimary, "secondary": fromSecondary} {
+		if _, err := open.Authenticate(conn, key); err != nil {
+			t.Errorf("default mapping refused the %s CA: %v", name, err)
+		}
+	}
+
+	primaryOnly := &X509Checker{
+		Roots: roots,
+		UserMapping: func(conn ConnMetadata, leaf *x509.Certificate, chains [][]*x509.Certificate) (*Permissions, error) {
+			for _, chain := range chains {
+				if chain[0] != leaf {
+					t.Errorf("chain starts with %q, want the leaf", chain[0].Subject.CommonName)
+				}
+				if root := chain[len(chain)-1]; root.Equal(pki.caCert) && leaf.Subject.CommonName == conn.User() {
+					return nil, nil
+				}
+			}
+			return nil, errors.New("not issued by the primary CA")
+		},
+	}
+	if _, err := primaryOnly.Authenticate(conn, fromPrimary); err != nil {
+		t.Errorf("mapping refused a certificate from the primary CA: %v", err)
+	}
+	if _, err := primaryOnly.Authenticate(conn, fromSecondary); err == nil {
+		t.Error("mapping accepted a certificate from the secondary CA")
 	}
 }
