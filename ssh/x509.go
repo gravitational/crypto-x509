@@ -391,7 +391,7 @@ type X509Checker struct {
 
 	// UserMapping decides whether the holder of a verified user certificate
 	// may log in as conn.User(), and with which Permissions. If nil, the
-	// certificate's subject common name must equal the user name.
+	// certificate's subject common name must be non-empty and equal the user name.
 	UserMapping func(conn ConnMetadata, leaf *x509.Certificate) (*Permissions, error)
 
 	// HostKeyFallback is called when CheckHostKey encounters a public key
@@ -591,8 +591,8 @@ func (c *X509Checker) Authenticate(conn ConnMetadata, pubKey PublicKey) (*Permis
 	if c.UserMapping != nil {
 		return c.UserMapping(conn, leaf)
 	}
-	if leaf.Subject.CommonName != conn.User() {
-		return nil, fmt.Errorf("ssh: x509v3 certificate for %q not valid for user %q", leaf.Subject.CommonName, conn.User())
+	if cn := leaf.Subject.CommonName; cn == "" || cn != conn.User() {
+		return nil, fmt.Errorf("ssh: x509v3 certificate for %q not valid for user %q", cn, conn.User())
 	}
 	return nil, nil
 }
