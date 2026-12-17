@@ -212,7 +212,7 @@ var (
 	// supportedPubKeyAuthAlgos specifies the supported client public key
 	// authentication algorithms. Note that this doesn't include certificate
 	// types since those use the underlying algorithm. Order is irrelevant.
-	// X.509 algorithms  must be explicitly included.
+	// X.509 algorithms must be explicitly included.
 	supportedPubKeyAuthAlgos = []string{
 		KeyAlgoED25519,
 		KeyAlgoSKED25519,
