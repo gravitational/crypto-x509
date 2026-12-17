@@ -182,8 +182,9 @@ type ServerConfig struct {
 
 	// PublicKeyAuthAlgorithms specifies the supported client public key
 	// authentication algorithms. Note that this should not include certificate
-	// types since those use the underlying algorithm. This list is sent to the
-	// client if it supports the server-sig-algs extension. Order is irrelevant.
+	// types since those use the underlying algorithm. X.509 algorithms must be
+	// explicitly included. This list is sent to the client if it supports the
+	// server-sig-algs extension. Order is irrelevant.
 	// If unspecified then a default set of algorithms is used.
 	PublicKeyAuthAlgorithms []string
 
@@ -553,6 +554,12 @@ func gssExchangeToken(gssapiConfig *GSSAPIWithMICConfig, token []byte, s *connec
 // selected algorithm taking into account edge cases that occur with old
 // clients.
 func isAlgoCompatible(algo, sigFormat string) bool {
+	// X.509 algorithms require their specified signature format,
+	// legacy RSA compatibility exceptions do not apply.
+	if signatureAlgo, isX509 := x509KeyAlgoNames[algo]; isX509 {
+		return signatureAlgo == sigFormat
+	}
+
 	// Compatibility for old clients.
 	//
 	// For certificate authentication with OpenSSH 7.2-7.7 signature format can
@@ -786,7 +793,13 @@ userAuthLoop:
 				return nil, parseError(msgUserAuthRequest)
 			}
 			algo := string(algoBytes)
-			if !slices.Contains(config.PublicKeyAuthAlgorithms, underlyingAlgo(algo)) {
+			// OpenSSH certificate types use the underlying algorithm.
+			// X.509 algorithms must be explicitly included.
+			accepted := algo
+			if signatureAlgo, isOpenSSHCert := certKeyAlgoNames[algo]; isOpenSSHCert {
+				accepted = signatureAlgo
+			}
+			if !slices.Contains(config.PublicKeyAuthAlgorithms, accepted) {
 				authErr = fmt.Errorf("ssh: algorithm %q not accepted", algo)
 				break
 			}
@@ -794,6 +807,11 @@ userAuthLoop:
 			pubKeyData, payload, ok := parseString(payload)
 			if !ok {
 				return nil, parseError(msgUserAuthRequest)
+			}
+
+			if err := checkX509PublicKeyAlgorithm(algo, pubKeyData); err != nil {
+				authErr = err
+				break
 			}
 
 			pubKey, err := ParsePublicKey(pubKeyData)
@@ -865,7 +883,14 @@ userAuthLoop:
 				// algorithm name that corresponds to algo with
 				// sig.Format.  This is usually the same, but
 				// for certs, the names differ.
-				if !slices.Contains(config.PublicKeyAuthAlgorithms, sig.Format) {
+				//
+				// For OpenSSH certs, the configured algo is the
+				// underlying signature algo. For X.509, the configured
+				// algo is the full X.509 name, checked above. Skip this
+				// check for X.509 since isAlgoCompatible below checks
+				// that sig.Format matches the required signature algo.
+				if _, isX509 := x509KeyAlgoNames[algo]; !isX509 &&
+					!slices.Contains(config.PublicKeyAuthAlgorithms, sig.Format) {
 					authErr = fmt.Errorf("ssh: algorithm %q not accepted", sig.Format)
 					break
 				}
